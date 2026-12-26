@@ -1,6 +1,8 @@
 import glob
 import os
+import re
 import shutil
+import requests
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 import yt_dlp
@@ -42,6 +44,37 @@ def get_mime(path: str) -> str:
     return "audio/webm"
 
 
+def clean_query(title: str, artist: str = "") -> str:
+    text = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", title)
+    text = re.sub(r"[^\w\s\-áéíóúñÁÉÍÓÚÑ]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    if artist and artist.lower() != "desconocido":
+        clean_artist = re.sub(r"\s*-\s*Topic$", "", artist, flags=re.IGNORECASE).strip()
+        if clean_artist.lower() not in text.lower():
+            text = f"{text} {clean_artist}"
+    return text
+
+
+def get_fallback_query(video_id: str) -> str | None:
+    if video_id in VIDEO_META:
+        return VIDEO_META[video_id]
+    try:
+        r = requests.get(
+            "https://www.youtube.com/oembed",
+            params={"url": f"https://www.youtube.com/watch?v={video_id}", "format": "json"},
+            timeout=5,
+        )
+        if r.status_code == 200:
+            data = r.json()
+            q = clean_query(data.get("title", ""), data.get("author_name", ""))
+            if q:
+                VIDEO_META[video_id] = q
+                return q
+    except Exception:
+        pass
+    return None
+
+
 @app.get("/")
 def health():
     return {"status": "ok"}
@@ -65,7 +98,7 @@ def search_songs(q: str = Query(..., min_length=1), limit: int = 50):
                 vid = entry["id"]
                 title = entry.get("title", "Sin título")
                 artist = entry.get("channel") or entry.get("uploader") or "Desconocido"
-                VIDEO_META[vid] = f"{title} {artist}"
+                VIDEO_META[vid] = clean_query(title, artist)
                 results.append({
                     "id": vid,
                     "title": title,
@@ -105,7 +138,7 @@ def stream_audio(video_id: str):
         attempts.append({**base_opts, "cookiefile": cookies_file})
     attempts.append({
         **base_opts,
-        "extractor_args": {"youtube": {"player_client": ["web_embedded", "tv_embedded"]}},
+        "extractor_args": {"youtube": {"player_client": ["web_embedded"]}},
     })
 
     last_error = None
@@ -126,25 +159,28 @@ def stream_audio(video_id: str):
         except Exception as e:
             last_error = e
 
-    # Respaldo automático en SoundCloud si YouTube bloquea la IP de Render
-    if not path and video_id in VIDEO_META:
-        query = VIDEO_META[video_id]
-        sc_opts = {
-            "format": "bestaudio/best",
-            "outtmpl": outtmpl,
-            "quiet": True,
-            "noplaylist": True,
-            "nocheckcertificate": True,
-            "source_address": "0.0.0.0",
-        }
-        try:
-            with yt_dlp.YoutubeDL(sc_opts) as ydl:
-                ydl.extract_info(f"scsearch1:{query}", download=True)
-                matches = glob.glob(f"{CACHE_DIR}/{video_id}.*")
-                if matches:
-                    path = matches[0]
-        except Exception as e:
-            last_error = e
+    # Respaldo automático en SoundCloud con título limpio
+    if not path:
+        query = get_fallback_query(video_id)
+        if query:
+            sc_opts = {
+                "format": "bestaudio/best",
+                "outtmpl": outtmpl,
+                "quiet": True,
+                "noplaylist": True,
+                "nocheckcertificate": True,
+                "source_address": "0.0.0.0",
+            }
+            for q_try in [query, query.replace("-", " ")]:
+                try:
+                    with yt_dlp.YoutubeDL(sc_opts) as ydl:
+                        ydl.extract_info(f"scsearch1:{q_try}", download=True)
+                        matches = glob.glob(f"{CACHE_DIR}/{video_id}.*")
+                        if matches:
+                            path = matches[0]
+                            break
+                except Exception as e:
+                    last_error = e
 
     if not path:
         raise HTTPException(status_code=500, detail=f"yt-dlp error: {last_error}")
