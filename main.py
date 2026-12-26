@@ -1,4 +1,4 @@
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 import yt_dlp
 import requests
@@ -8,6 +8,32 @@ app = FastAPI()
 @app.get("/")
 def health():
     return {"status": "ok"}
+
+@app.get("/search")
+def search_songs(q: str = Query(..., min_length=1), limit: int = 50):
+    opts = {
+        "quiet": True,
+        "extract_flat": True,
+        "skip_download": True,
+    }
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(f"ytsearch{limit}:{q}", download=False)
+            results = []
+            for entry in info.get("entries", []):
+                if not entry or not entry.get("id"):
+                    continue
+                vid = entry["id"]
+                results.append({
+                    "id": vid,
+                    "title": entry.get("title", "Sin título"),
+                    "artist": entry.get("channel") or entry.get("uploader") or "Desconocido",
+                    "duration": entry.get("duration") or 0,
+                    "thumbnail": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
+                })
+            return {"results": results}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"search error: {e}")
 
 @app.get("/stream/{video_id}")
 def stream_audio(video_id: str):
