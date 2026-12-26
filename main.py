@@ -39,9 +39,16 @@ def search_songs(q: str = Query(..., min_length=1), limit: int = 50):
 def stream_audio(video_id: str):
     url = f"https://www.youtube.com/watch?v={video_id}"
     opts = {
-        "format": "bestaudio[ext=m4a]/bestaudio",
+        "format": "bestaudio[ext=m4a]/bestaudio/best",
         "quiet": True,
         "noplaylist": True,
+        "nocheckcertificate": True,
+        "geo_bypass": True,
+        "extractor_args": {
+            "youtube": {
+                "player_client": ["android_vr", "tv_embedded", "ios", "web"]
+            }
+        },
     }
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
