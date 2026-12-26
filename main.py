@@ -9,6 +9,7 @@ app = FastAPI()
 CACHE_DIR = "/tmp/sonyx_cache"
 SECRET_COOKIES = "/etc/secrets/cookies.txt"
 TMP_COOKIES = "/tmp/cookies.txt"
+VIDEO_META = {}
 os.makedirs(CACHE_DIR, exist_ok=True)
 
 
@@ -33,6 +34,14 @@ def cleanup_cache(max_files: int = 8):
             pass
 
 
+def get_mime(path: str) -> str:
+    if path.endswith(".m4a"):
+        return "audio/mp4"
+    if path.endswith(".mp3"):
+        return "audio/mpeg"
+    return "audio/webm"
+
+
 @app.get("/")
 def health():
     return {"status": "ok"}
@@ -54,10 +63,13 @@ def search_songs(q: str = Query(..., min_length=1), limit: int = 50):
                 if not entry or not entry.get("id"):
                     continue
                 vid = entry["id"]
+                title = entry.get("title", "Sin título")
+                artist = entry.get("channel") or entry.get("uploader") or "Desconocido"
+                VIDEO_META[vid] = f"{title} {artist}"
                 results.append({
                     "id": vid,
-                    "title": entry.get("title", "Sin título"),
-                    "artist": entry.get("channel") or entry.get("uploader") or "Desconocido",
+                    "title": title,
+                    "artist": artist,
                     "duration": entry.get("duration") or 0,
                     "thumbnail": f"https://i.ytimg.com/vi/{vid}/hqdefault.jpg",
                 })
@@ -71,8 +83,7 @@ def stream_audio(video_id: str):
     existing = glob.glob(f"{CACHE_DIR}/{video_id}.*")
     if existing:
         path = existing[0]
-        mime = "audio/mp4" if path.endswith(".m4a") else "audio/webm"
-        return FileResponse(path, media_type=mime)
+        return FileResponse(path, media_type=get_mime(path))
 
     url = f"https://www.youtube.com/watch?v={video_id}"
     outtmpl = f"{CACHE_DIR}/{video_id}.%(ext)s"
@@ -92,18 +103,14 @@ def stream_audio(video_id: str):
     attempts = []
     if cookies_file:
         attempts.append({**base_opts, "cookiefile": cookies_file})
-        attempts.append({
-            **base_opts,
-            "cookiefile": cookies_file,
-            "extractor_args": {"youtube": {"player_client": ["tv", "web"]}},
-        })
     attempts.append({
         **base_opts,
-        "extractor_args": {"youtube": {"player_client": ["android_vr", "tv", "ios"]}},
+        "extractor_args": {"youtube": {"player_client": ["web_embedded", "tv_embedded"]}},
     })
 
     last_error = None
     path = None
+
     for opts in attempts:
         try:
             with yt_dlp.YoutubeDL(opts) as ydl:
@@ -119,9 +126,28 @@ def stream_audio(video_id: str):
         except Exception as e:
             last_error = e
 
+    # Respaldo automático en SoundCloud si YouTube bloquea la IP de Render
+    if not path and video_id in VIDEO_META:
+        query = VIDEO_META[video_id]
+        sc_opts = {
+            "format": "bestaudio/best",
+            "outtmpl": outtmpl,
+            "quiet": True,
+            "noplaylist": True,
+            "nocheckcertificate": True,
+            "source_address": "0.0.0.0",
+        }
+        try:
+            with yt_dlp.YoutubeDL(sc_opts) as ydl:
+                ydl.extract_info(f"scsearch1:{query}", download=True)
+                matches = glob.glob(f"{CACHE_DIR}/{video_id}.*")
+                if matches:
+                    path = matches[0]
+        except Exception as e:
+            last_error = e
+
     if not path:
         raise HTTPException(status_code=500, detail=f"yt-dlp error: {last_error}")
 
     cleanup_cache()
-    mime = "audio/mp4" if path.endswith(".m4a") else "audio/webm"
-    return FileResponse(path, media_type=mime)
+    return FileResponse(path, media_type=get_mime(path))
