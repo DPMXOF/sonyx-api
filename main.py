@@ -74,18 +74,12 @@ def stream_audio(video_id: str):
     cookies_file = get_cookies_file()
 
     opts = {
-        "format": "bestaudio[protocol=m3u8_native]/bestaudio[ext=m4a]/bestaudio/best",
+        "format": "bestaudio/best",
         "outtmpl": outtmpl,
         "quiet": True,
         "noplaylist": True,
         "nocheckcertificate": True,
-        "geo_bypass": True,
         "source_address": "0.0.0.0",
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["tv", "web_safari", "mweb"]
-            }
-        },
         "postprocessors": [{
             "key": "FFmpegExtractAudio",
             "preferredcodec": "m4a",
