@@ -85,13 +85,7 @@ def stream_audio(video_id: str):
         "noplaylist": True,
         "nocheckcertificate": True,
         "source_address": "0.0.0.0",
-        "js_runtimes": {"node": {}},
         "remote_components": ["ejs:github"],
-        "extractor_args": {
-            "youtube": {
-                "player_client": ["tv", "web"]
-            }
-        },
         "postprocessors": [{
             "key": "FFmpegExtractAudio",
             "preferredcodec": "m4a",
