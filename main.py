@@ -78,29 +78,49 @@ def stream_audio(video_id: str):
     outtmpl = f"{CACHE_DIR}/{video_id}.%(ext)s"
     cookies_file = get_cookies_file()
 
-    opts = {
+    base_opts = {
         "format": "bestaudio[ext=m4a]/bestaudio/best",
         "outtmpl": outtmpl,
         "quiet": True,
         "noplaylist": True,
         "nocheckcertificate": True,
+        "geo_bypass": True,
         "source_address": "0.0.0.0",
         "remote_components": ["ejs:github"],
     }
-    if cookies_file:
-        opts["cookiefile"] = cookies_file
 
-    try:
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            path = ydl.prepare_filename(info)
-            if not os.path.exists(path):
+    attempts = []
+    if cookies_file:
+        attempts.append({**base_opts, "cookiefile": cookies_file})
+        attempts.append({
+            **base_opts,
+            "cookiefile": cookies_file,
+            "extractor_args": {"youtube": {"player_client": ["tv", "web"]}},
+        })
+    attempts.append({
+        **base_opts,
+        "extractor_args": {"youtube": {"player_client": ["android_vr", "tv", "ios"]}},
+    })
+
+    last_error = None
+    path = None
+    for opts in attempts:
+        try:
+            with yt_dlp.YoutubeDL(opts) as ydl:
+                info = ydl.extract_info(url, download=True)
+                candidate = ydl.prepare_filename(info)
+                if os.path.exists(candidate):
+                    path = candidate
+                    break
                 matches = glob.glob(f"{CACHE_DIR}/{video_id}.*")
-                if not matches:
-                    raise RuntimeError("Archivo descargado no encontrado")
-                path = matches[0]
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"yt-dlp error: {e}")
+                if matches:
+                    path = matches[0]
+                    break
+        except Exception as e:
+            last_error = e
+
+    if not path:
+        raise HTTPException(status_code=500, detail=f"yt-dlp error: {last_error}")
 
     cleanup_cache()
     mime = "audio/mp4" if path.endswith(".m4a") else "audio/webm"
