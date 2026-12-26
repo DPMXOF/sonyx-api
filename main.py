@@ -1,5 +1,6 @@
 import glob
 import os
+import shutil
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 import yt_dlp
@@ -13,7 +14,8 @@ os.makedirs(CACHE_DIR, exist_ok=True)
 
 def get_cookies_file():
     if os.path.exists(SECRET_COOKIES) and os.path.getsize(SECRET_COOKIES) > 0:
-        return SECRET_COOKIES
+        shutil.copyfile(SECRET_COOKIES, TMP_COOKIES)
+        return TMP_COOKIES
     cookies_env = os.environ.get("YOUTUBE_COOKIES", "").strip()
     if cookies_env:
         with open(TMP_COOKIES, "w", encoding="utf-8") as f:
