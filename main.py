@@ -79,29 +79,26 @@ def stream_audio(video_id: str):
     cookies_file = get_cookies_file()
 
     opts = {
-        "format": "bestaudio/best",
+        "format": "bestaudio[ext=m4a]/bestaudio/best",
         "outtmpl": outtmpl,
         "quiet": True,
         "noplaylist": True,
         "nocheckcertificate": True,
         "source_address": "0.0.0.0",
         "remote_components": ["ejs:github"],
-        "postprocessors": [{
-            "key": "FFmpegExtractAudio",
-            "preferredcodec": "m4a",
-            "preferredquality": "128",
-        }],
     }
     if cookies_file:
         opts["cookiefile"] = cookies_file
 
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            ydl.extract_info(url, download=True)
-            matches = glob.glob(f"{CACHE_DIR}/{video_id}.*")
-            if not matches:
-                raise RuntimeError("Archivo descargado no encontrado")
-            path = matches[0]
+            info = ydl.extract_info(url, download=True)
+            path = ydl.prepare_filename(info)
+            if not os.path.exists(path):
+                matches = glob.glob(f"{CACHE_DIR}/{video_id}.*")
+                if not matches:
+                    raise RuntimeError("Archivo descargado no encontrado")
+                path = matches[0]
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"yt-dlp error: {e}")
 
