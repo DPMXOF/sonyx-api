@@ -6,7 +6,17 @@ import yt_dlp
 
 app = FastAPI()
 CACHE_DIR = "/tmp/sonyx_cache"
+COOKIES_PATH = "/tmp/cookies.txt"
 os.makedirs(CACHE_DIR, exist_ok=True)
+
+
+def get_cookies_file():
+    cookies_env = os.environ.get("YOUTUBE_COOKIES", "").strip()
+    if cookies_env:
+        with open(COOKIES_PATH, "w", encoding="utf-8") as f:
+            f.write(cookies_env)
+        return COOKIES_PATH
+    return None
 
 
 def cleanup_cache(max_files: int = 8):
@@ -61,8 +71,10 @@ def stream_audio(video_id: str):
 
     url = f"https://www.youtube.com/watch?v={video_id}"
     outtmpl = f"{CACHE_DIR}/{video_id}.%(ext)s"
+    cookies_file = get_cookies_file()
+
     opts = {
-        "format": "bestaudio[ext=m4a]/bestaudio/best",
+        "format": "bestaudio[protocol=m3u8_native]/bestaudio[ext=m4a]/bestaudio/best",
         "outtmpl": outtmpl,
         "quiet": True,
         "noplaylist": True,
@@ -71,19 +83,25 @@ def stream_audio(video_id: str):
         "source_address": "0.0.0.0",
         "extractor_args": {
             "youtube": {
-                "player_client": ["android_vr", "tv_embedded", "ios", "web"]
+                "player_client": ["tv", "web_safari", "mweb"]
             }
         },
+        "postprocessors": [{
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": "m4a",
+            "preferredquality": "128",
+        }],
     }
+    if cookies_file:
+        opts["cookiefile"] = cookies_file
+
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            path = ydl.prepare_filename(info)
-            if not os.path.exists(path):
-                matches = glob.glob(f"{CACHE_DIR}/{video_id}.*")
-                if not matches:
-                    raise RuntimeError("Archivo descargado no encontrado")
-                path = matches[0]
+            ydl.extract_info(url, download=True)
+            matches = glob.glob(f"{CACHE_DIR}/{video_id}.*")
+            if not matches:
+                raise RuntimeError("Archivo descargado no encontrado")
+            path = matches[0]
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"yt-dlp error: {e}")
 
