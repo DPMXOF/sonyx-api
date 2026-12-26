@@ -6,16 +6,19 @@ import yt_dlp
 
 app = FastAPI()
 CACHE_DIR = "/tmp/sonyx_cache"
-COOKIES_PATH = "/tmp/cookies.txt"
+SECRET_COOKIES = "/etc/secrets/cookies.txt"
+TMP_COOKIES = "/tmp/cookies.txt"
 os.makedirs(CACHE_DIR, exist_ok=True)
 
 
 def get_cookies_file():
+    if os.path.exists(SECRET_COOKIES) and os.path.getsize(SECRET_COOKIES) > 0:
+        return SECRET_COOKIES
     cookies_env = os.environ.get("YOUTUBE_COOKIES", "").strip()
     if cookies_env:
-        with open(COOKIES_PATH, "w", encoding="utf-8") as f:
+        with open(TMP_COOKIES, "w", encoding="utf-8") as f:
             f.write(cookies_env)
-        return COOKIES_PATH
+        return TMP_COOKIES
     return None
 
 
